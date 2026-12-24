@@ -58,21 +58,22 @@ class AudioFileProcessor(AudioProcessorBase):
         self._file_path = str(new_p)
 
     def update_meta_info(self, info: FileMetaInfo):
-        new_info = info.model_dump()
+        new_info = info.model_dump(exclude_none=True)
+        old_info = self.info.model_dump(exclude_none=True)
         # todo some itunes tag can not write into the tags
         for key, value in new_info.items():
             try:
-                self._audio_object[key] = value
+                if key in old_info and value != old_info[key]:
+                    self._audio_object[key] = value
             except Exception as e:
                 print(key+str(e))
 
     def is_meta_info_changed(self, info: FileMetaInfo) -> bool:
-        for key in FileMetaInfo.model_fields:
-            new_value = info.__dict__.get(key)
-            file_value = self.info.__dict__.get(key)
-            if new_value is None:
-                continue
-            if new_value != file_value:
+        new_info = info.model_dump(exclude_none=True)
+        old_info = self.info.model_dump(exclude_none=True)
+
+        for key, value in new_info.items():
+            if key in old_info and value != old_info[key]:
                 return True
         return False
 

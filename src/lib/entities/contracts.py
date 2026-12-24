@@ -2,7 +2,7 @@ import base64
 from enum import Enum
 from io import BytesIO
 from typing import Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.lib.entities.metadata import ExchangeMetaInfo
 from src.lib.entities.notification import NotificationType, OperationType
@@ -34,6 +34,7 @@ class UploadInfo(BaseModel):
 class DeleteSongRequest(BaseModel):
     id: int
 
+
 # region Response
 
 
@@ -57,3 +58,30 @@ class AudioFileExistRequest(BaseModel):
 
 class OkResponse(BaseModel):
     message: str = "ok"
+
+
+import binascii
+
+
+class UpdateAlbumPicture(BaseModel):
+    id: int
+    picture: str
+
+    @field_validator("picture")
+    def picture_validator(cls, value: str) -> str:
+        # If input is a data URL, remove its header.
+        if value.startswith("data:"):
+            try:
+                header, value = value.split(",", 1)
+            except ValueError as exc:
+                raise ValueError("invalid image data URL")
+
+            if ";base64" not in header:
+                raise ValueError("data URL must be Base64-encoded")
+
+        try:
+            raw = base64.b64decode(value, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("image must be valid Base64")
+
+        return value

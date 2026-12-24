@@ -4,11 +4,20 @@ import os
 from typing import IO
 
 from src.lib.audio.audio_processor import AudioFileProcessor
-from src.lib.audio.song_manager import AudioFileManager
+from src.lib.audio.audio_file_manager import AudioFileManager
 from src.lib.database.database_manager import DATABASE_NAME, DatabaseManager
 from src.lib.database.database_orm import Music
 from src.lib.entities.itunes_exports import XmlTrackInfo
-from src.lib.entities.metadata import AlbumInfoLite, ArtistInfoLite, ExchangeMetaInfo, FileMetaInfo, GenreInfoLite, PlayListsMetaInfo, PlaylistInfoLite, RecentAddedInfoLite
+from src.lib.entities.metadata import (
+    AlbumInfoLite,
+    ArtistInfoLite,
+    ExchangeMetaInfo,
+    FileMetaInfo,
+    GenreInfoLite,
+    PlayListsMetaInfo,
+    PlaylistInfoLite,
+    RecentAddedInfoLite,
+)
 from src.lib.utils.misc import delete_different_empty_dirs
 
 
@@ -23,6 +32,16 @@ class LibraryManager:
     db_manager: DatabaseManager
     au_manager: AudioFileManager
 
+    def create(self):
+        self.db_manager = DatabaseManager(self.lib_path)
+        self.db_manager.create()
+        self.au_manager = AudioFileManager(self.lib_path)
+
+    def load(self):
+        self.db_manager = DatabaseManager(self.lib_path)
+        self.db_manager.load()
+        self.au_manager = AudioFileManager(self.lib_path)
+
     def __init__(self, lib_path: str) -> None:
         """
         Args:
@@ -33,13 +52,10 @@ class LibraryManager:
             raise Exception("library path must be absolute path")
 
         self.lib_path = lib_path
-        self.db_manager = DatabaseManager(lib_path)
-        self.au_manager = AudioFileManager(lib_path)
 
     def organize_audio_file(self):
         #! /iTunes music/artist/album/song.m4a
-        m4a_files: list[str] = AudioFileManager.get_all_m4a_files(
-            self.lib_path)
+        m4a_files: list[str] = AudioFileManager.get_all_m4a_files(self.lib_path)
         for file in m4a_files:
             self.au_manager.process_single_song(file)
         musics = self.db_manager.get_all_music()
@@ -65,8 +81,9 @@ class LibraryManager:
 
     def get_all_song_modified_info(self) -> list[ExchangeMetaInfo]:
         result = self.db_manager.get_all_music_date_modified()
-        data = [ExchangeMetaInfo(
-            id=r[0], date_modified=r[1], covers=None) for r in result]
+        data = [
+            ExchangeMetaInfo(id=r[0], date_modified=r[1], covers=None) for r in result
+        ]
         return data
 
     def get_all_playlists(self) -> list[PlaylistInfoLite]:
@@ -79,23 +96,20 @@ class LibraryManager:
         data.append(recent_play)
 
         result = self.db_manager.get_all_playlist()
-        data.extend([PlaylistInfoLite.model_validate(
-            r.__dict__, by_name=True) for r in result])
+        data.extend(
+            [PlaylistInfoLite.model_validate(r.__dict__, by_name=True) for r in result]
+        )
         return data
 
     def get_recent_added(self) -> list[RecentAddedInfoLite]:
         buckets = self.db_manager.get_id_by_recent_added()
         recent_infos = []
         for desc, album in buckets.items():
-            info = RecentAddedInfoLite(
-                description=desc, album_infos=[]
-            )
+            info = RecentAddedInfoLite(description=desc, album_infos=[])
             for key, value in album.items():
                 album_name, artist_name = key
                 ainfo = AlbumInfoLite(
-                    name=album_name,
-                    artist=artist_name,
-                    song_ids=value
+                    name=album_name, artist=artist_name, song_ids=value
                 )
                 info.album_infos.append(ainfo)
             recent_infos.append(info)
@@ -122,8 +136,7 @@ class LibraryManager:
         we import from itunes library export xml
         """
         if not self.db_manager.is_database_empty():
-            raise RuntimeError(
-                "database should be empty for import from itunes xml")
+            raise RuntimeError("database should be empty for import from itunes xml")
         json_obj = plistlib.loads(xml_content)
         einfos = []
         tracks = json_obj["Tracks"].values()
@@ -184,7 +197,7 @@ class LibraryManager:
 
     def __sync_single_db_to_audio(self, music: Music):
         db_einfo = ExchangeMetaInfo.model_validate(music.__dict__)
-        if (db_einfo.file_path):
+        if db_einfo.file_path:
             audio = AudioFileProcessor(db_einfo.file_path)
             finfo = db_einfo.to_file_meta_info()
             audio.update_meta_info(finfo)
@@ -204,26 +217,36 @@ class LibraryManager:
         full_path = os.path.join(self.lib_path, einfo.file_path)
         return full_path
 
-    def update_meta_info(self, new_einfo: ExchangeMetaInfo):
-        if new_einfo.id is None:
+    def update_meta_info(self, new_info: ExchangeMetaInfo) -> bool:
+        """
+        update meta info without covers image
+        """
+        new_info.covers = None
+        if new_info.id is None:
             raise ValueError("Meta info must have id for updating database")
-        music_data = self.db_manager.get_music_by_id(new_einfo.id)
+        music_data = self.db_manager.get_music_by_id(new_info.id)
         if music_data is None:
             raise ValueError("Can not find any music data in database")
         old_einfo = ExchangeMetaInfo.model_validate(music_data.__dict__)
-        # we do not sync cover
-        new_einfo.covers = old_einfo.covers
-        # skip null and same value
-        is_require_update = False
-        for key, value in new_einfo.__dict__.items():
-            if value and (value != old_einfo.__dict__[key]):
-                is_require_update = True
-        # if there are no any new values
-        if not is_require_update:
-            return
+
+        if not ExchangeMetaInfo.is_require_update(new_info, old_einfo):
+            return False
+        self.db_manager.update_music(new_info)
+        music_data = self.db_manager.get_music_by_id(new_info.id)
+        updated_einfo = ExchangeMetaInfo.model_validate(music_data.__dict__)
         # todo check whether need update audio (at least iTunes do not update audio file)
-        # self.au_manager.update_audio_meta_data(new_einfo, old_einfo)
-        self.db_manager.update_music(new_einfo)
+        self.au_manager.update_audio_meta_data(updated_einfo, old_einfo)
+        return True
+
+    def update_album_picture(self, id: int, picture: str):
+        music_data = self.db_manager.get_music_by_id(id)
+        if music_data is None:
+            raise ValueError("Can not find any music data in database")
+        old_info = ExchangeMetaInfo.model_validate(music_data.__dict__)
+        new_info = ExchangeMetaInfo.model_validate(music_data.__dict__)
+        new_info.covers = [picture]
+        self.db_manager.update_music(new_info)
+        self.au_manager.update_audio_meta_data(old_info, new_info)
 
     def delete_song(self, id: int, delete_file: bool = False) -> None:
         # remove file on storage
@@ -233,8 +256,11 @@ class LibraryManager:
             self.au_manager.get_meta_info(einfo)
         self.db_manager.delete_music_by_id(id)
 
-    def delete_song_from_playlist(self, song_id: int, playlist_id: int):
-        self.db_manager.delete_song_from_playlist(song_id, playlist_id)
+    def update_playlist(self, info: PlaylistInfoLite):
+        self.db_manager.update_playlist(info)
+
+    def delete_playlist(self, id: int):
+        self.db_manager.remove_playlist(id)
 
     def add_audio(self, file_io: IO, einfo: ExchangeMetaInfo) -> None:
         # check if exist same song
@@ -244,21 +270,26 @@ class LibraryManager:
 
     def get_50_most_played(self) -> PlaylistInfoLite:
         ids = self.db_manager.get_50_most_played()
-        info = PlaylistInfoLite(
-            id=None, name="@50_most_played", song_ids=ids)
+        info = PlaylistInfoLite(id=None, name="@50_most_played", song_ids=ids)
         return info
 
     def get_50_recent_played(self):
         ids = self.db_manager.get_50_recent_played()
-        info = PlaylistInfoLite(
-            id=None, name="@50_recent_played", song_ids=ids)
+        info = PlaylistInfoLite(id=None, name="@50_recent_played", song_ids=ids)
         return info
 
     def get_50_recent_added(self):
         ids = self.db_manager.get_50_recent_added()
-        info = PlaylistInfoLite(
-            id=None, name="@50_recent_added", song_ids=ids)
+        info = PlaylistInfoLite(id=None, name="@50_recent_added", song_ids=ids)
         return info
+
+    def get_current_playlist(self) -> PlaylistInfoLite:
+        pl = self.db_manager.get_current_playlist()
+        if pl:
+            ppl = PlaylistInfoLite.model_validate(pl.__dict__)
+        else:
+            ppl = PlaylistInfoLite(id=None, name="@current_playlist", song_ids=[])
+        return ppl
 
 
 if __name__ == "__main__":

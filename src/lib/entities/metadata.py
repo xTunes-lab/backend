@@ -69,64 +69,61 @@ class FileMetaInfo(BaseModel):
     using to process data in audio file
     """
 
-    album_artist: list[str] | None = Field(
-        None, alias=ItunesTags.ALBUM_ARTIST.value)
-    album_name: list[str] | None = Field(
-        None, alias=ItunesTags.ALBUM_NAME.value)
+    album_artist: list[str] | None = Field(None, alias=ItunesTags.ALBUM_ARTIST.value)
+    album_name: list[str] | None = Field(None, alias=ItunesTags.ALBUM_NAME.value)
     artist_id: list[int] | None = Field(None, alias=ItunesTags.ARTIST_ID.value)
     artists: list[str] | None = Field(None, alias=ItunesTags.ARTIST.value)
     comment: list[str] | None = Field(None, alias=ItunesTags.COMMENT.value)
     compilation: bool | None = Field(None, alias=ItunesTags.COMPILATION.value)
-    composer_id: list[int] | None = Field(
-        None, alias=ItunesTags.COMPOSER_ID.value)
+    composer_id: list[int] | None = Field(None, alias=ItunesTags.COMPOSER_ID.value)
     composers: list[str] | None = Field(None, alias=ItunesTags.COMPOSER.value)
-    content_id: list[int] | None = Field(
-        None, alias=ItunesTags.CONTENT_ID.value)
+    content_id: list[int] | None = Field(None, alias=ItunesTags.CONTENT_ID.value)
     copyright: list[str] | None = Field(None, alias=ItunesTags.COPYRIGHT.value)
     covers: list | None = Field(None, alias=ItunesTags.COVER.value, repr=False)
-    disk_info: list[tuple[int, int]] = Field(
-        [(0, 0)], alias=ItunesTags.DISK_INFO.value)
+    disk_info: list[tuple[int, int]] | None = Field(
+        None, alias=ItunesTags.DISK_INFO.value
+    )
 
     external_identifier: list[str] | None = Field(
         None, alias=ItunesTags.EXTERNAL_IDENTIFIER.value
     )
     genre_id: list[int] | None = Field(None, alias=ItunesTags.GENRE_ID.value)
     genre: list[str] | None = Field(None, alias=ItunesTags.GENRE.value)
-    itunes_encoding: list | None = Field(
-        None, alias=ItunesTags.ITUNES_ENCODING.value)
+    itunes_encoding: list | None = Field(None, alias=ItunesTags.ITUNES_ENCODING.value)
     itunes_norm: list | None = Field(None, alias=ItunesTags.ITUNES_NORM.value)
     itunes_smbp: list | None = Field(None, alias=ItunesTags.ITUNES_SMPB.value)
     itunes_store_kind: list[int] | None = Field(
-        None, alias=ItunesTags.ITUNES_STORE_KIND.value)
+        None, alias=ItunesTags.ITUNES_STORE_KIND.value
+    )
 
     lyrics: list[str] | None = Field(None, alias=ItunesTags.LYRICS.value)
     owner: list[str] | None = Field(None, alias=ItunesTags.OWNER.value)
     pregenerated_audio_perception: bool | None = Field(
         None, alias=ItunesTags.PREGENERATED_AUDIO_PERCEPTION.value
     )
-    purchase_date: list[str] | None = Field(
-        None, alias=ItunesTags.PURCHASE_DATE.value)
+    purchase_date: list[str] | None = Field(None, alias=ItunesTags.PURCHASE_DATE.value)
     purchased_apple_id: list[str] | None = Field(
-        None, alias=ItunesTags.PURCHASED_APPLE_ID.value)
+        None, alias=ItunesTags.PURCHASED_APPLE_ID.value
+    )
     rating: list[int] | None = Field(None, alias=ItunesTags.RATING.value)
-    release_date: list[str] | None = Field(
-        None, alias=ItunesTags.RELEASE_DATE.value)
+    release_date: list[str] | None = Field(None, alias=ItunesTags.RELEASE_DATE.value)
     seller_storefront_id: list[int] | None = Field(
         None, alias=ItunesTags.SELLER_STOREFRONT_ID.value
     )
     title: list[str] | None = Field(None, alias=ItunesTags.TITLE.value)
-    track_info: list[tuple[int, int]] = Field(
-        [(0, 0)], alias=ItunesTags.TRACK_INFO.value
+    track_info: list[tuple[int, int]] | None = Field(
+        None, alias=ItunesTags.TRACK_INFO.value
     )
 
     @staticmethod
     def base64_to_cover_bytes(img_str: str):
         from mutagen.mp4 import AtomDataType
+
         if img_str.startswith("data:image/jpeg;base64,"):
-            img_str = img_str[len("data:image/jpeg;base64,"):]
+            img_str = img_str[len("data:image/jpeg;base64,") :]
             img_type = AtomDataType.JPEG
         elif img_str.startswith("data:image/png;base64,"):
-            img_str = img_str[len("data:image/png;base64,"):]
+            img_str = img_str[len("data:image/png;base64,") :]
             img_type = AtomDataType.PNG
         img_bytes = base64.b64decode(img_str).decode("utf-8")
         cover = MP4Cover(img_bytes, img_type)
@@ -150,13 +147,13 @@ class FileMetaInfo(BaseModel):
     def to_exchange_meta_info(self) -> "ExchangeMetaInfo":
         """
         only gives partitial information of audio
-        exclude duration, sample rate, 
+        exclude duration, sample rate,
         """
         # todo track_info to track_number track_count
         # todo disk_info to disk_number disk_count
         d = super().model_dump(by_alias=False, exclude_none=True)
         if self.release_date is not None and len(self.release_date) > 0:
-            d['release_date'] = parse_datetime_flexible(self.release_date[0])
+            d["release_date"] = parse_datetime_flexible(self.release_date[0])
         if self.track_info is not None and len(self.track_info) > 0:
             d["track_number"] = self.track_info[0][0]
             d["track_count"] = self.track_info[0][1]
@@ -184,7 +181,8 @@ LIST_EXCHANGE_TYPE_PROP = [
     "genre",
     "genre_id",
     "purchase_date",
-    "lyrics",]
+    "lyrics",
+]
 
 
 class ExchangeMetaInfo(BaseModel):
@@ -218,7 +216,7 @@ class ExchangeMetaInfo(BaseModel):
     last_played_date: datetime | None = None
     lyrics: str | None = None
     owner: str | None = None
-    play_count: int = 0
+    play_count: int | None = None
     pregenerated_audio_perception: bool | None = None
     purchase_date: str | None = None
     purchased_apple_id: list[str] | None = None
@@ -259,15 +257,15 @@ class ExchangeMetaInfo(BaseModel):
         if self.disk_number and self.disk_count:
             d["disk_info"] = [(self.disk_number, self.disk_count)]
         if self.release_date:
-            d["release_date"] = [self.release_date.replace(
-                tzinfo=None).isoformat(sep=" ")]
+            d["release_date"] = [
+                self.release_date.replace(tzinfo=None).isoformat(sep=" ")
+            ]
         if self.covers:
-            d['covers'] = [ArtworkHelper.b64_to_cover(
-                cover)for cover in self.covers]
+            d["covers"] = [ArtworkHelper.b64_to_cover(cover) for cover in self.covers]
         if self.duration:
-            d['duration'] = str(self.duration)
+            d["duration"] = str(self.duration)
         if self.sample_rate:
-            d['sample_rate'] = str(self.sample_rate)
+            d["sample_rate"] = str(self.sample_rate)
         if self.bit_rate:
             d["bit_rate"] = str(self.bit_rate)
         if self.date_added:
@@ -323,14 +321,24 @@ class ExchangeMetaInfo(BaseModel):
         self.album_artist
         self.title
 
+    @staticmethod
+    def is_require_update(
+        new_info: "ExchangeMetaInfo", old_info: "ExchangeMetaInfo"
+    ) -> bool:
+        for key, value in new_info.__dict__.items():
+            if value != None:
+                if value != old_info.__dict__[key]:
+                    return True
+        return False
+
 
 class PlayListsMetaInfo(BaseModel):
     name: str = Field(alias="Name")
     id: int | None = Field(None, alias="Playlist ID")
     description: str | None = Field(None, alias="Description")
-    music_ids: list = Field([], alias="Playlist Items")
+    song_ids: list = Field([], alias="Playlist Items")
 
-    @field_validator("music_ids")
+    @field_validator("song_ids")
     def playlist_items_parser(cls, value) -> list:
         ids = [item["Track ID"] for item in value]
         return ids

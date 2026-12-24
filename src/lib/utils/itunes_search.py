@@ -1,7 +1,7 @@
 import datetime
 from enum import Enum
 from typing import Literal
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 from requests import Response
 import requests
 
@@ -16,7 +16,7 @@ class ItunesQueryParams(BaseModel):
     entity: Literal["album", "song"] = Field(default="album")
     limit: int = 10
     lang: Literal["zh_cn", "en_us"] = Field(default="zh_cn")
-    country: Literal["CN", "USA"] = Field(default="CN")
+    # country: Literal["CN", "USA"] = Field(default="CN")
     # attribute: Literal["songTerm",
     #                    "albumTerm",
     #                    "composerTerm"] = Field(default="songTerm")
@@ -31,23 +31,26 @@ class ItunesAlbumSize(Enum):
 
 
 class ItunesAlbumSearchResult(BaseModel):
+    """
+    make property name same as ExchangeMetaInfo for easy conversion
+    """
     artist_id: int = Field(alias="artistId")
     collection_id: int = Field(alias="collectionId")
     artist: str = Field(alias="artistName")
-    album: str = Field(alias="collectionName")
+    album_name: str = Field(alias="collectionName")
     track_count: int = Field(alias="trackCount")
     release_date: datetime = Field(alias="releaseDate")
     genre: str = Field(alias="primaryGenreName")
     copyright: str | None = Field(None, alias="copyright")
     artwork_sm: str = Field(alias="artworkUrl100")
-    artwork_mid: str | None = None
-    artwork_large: str | None = None
+    artwork_md: str | None = None
+    artwork_lg: str | None = None
 
     def model_post_init(self, _):
-        self.artwork_mid = self.artwork_sm.replace(
+        self.artwork_md = self.artwork_sm.replace(
             ItunesAlbumSize.SIZE_100.value,
             ItunesAlbumSize.SIZE_600.value)
-        self.artwork_large = self.artwork_sm.replace(
+        self.artwork_lg = self.artwork_sm.replace(
             ItunesAlbumSize.SIZE_100.value,
             ItunesAlbumSize.SIZE_1200.value)
         # funcs = [self._get_artwork_sm_b64,
@@ -68,14 +71,14 @@ class ITunesSongSearchResult(ItunesAlbumSearchResult):
 
     def to_exchange_meta_info(self) -> ExchangeMetaInfo:
         cover = ArtworkHelper.artwork_to_base64(
-            self.artwork_large)
+            self.artwork_lg)
         einfo = ExchangeMetaInfo(
             title=self.title,
             artists=[self.artist],
             album_artist=self.artist,
             artist_id=[self.artist_id],
             covers=[cover],
-            album_name=self.album,
+            album_name=self.album_name,
             track_count=self.track_count,
             track_number=self.track_number,
             disk_count=self.disk_count,

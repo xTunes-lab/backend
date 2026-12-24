@@ -3,7 +3,6 @@ import mimetypes
 import os
 from pathlib import Path
 from fastapi import UploadFile
-from ffmpeg import FFmpeg
 
 
 def check_audio_file(file: UploadFile):

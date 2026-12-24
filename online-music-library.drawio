@@ -1,0 +1,125 @@
+<mxfile host="app.diagrams.net" modified="2024-03-11T02:59:13.512Z" agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36" etag="h24gpuYd8i9fx91M6ERt" version="23.1.6" type="device">
+  <diagram id="6a731a19-8d31-9384-78a2-239565b7b9f0" name="Page-1">
+    <mxGraphModel dx="1615" dy="774" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" background="none" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1782" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="WxyY-bU-lNOQhGJMj6Cb-1779" target="WxyY-bU-lNOQhGJMj6Cb-1781">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1779" value="import from itunes.xml" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="320" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1790" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="WxyY-bU-lNOQhGJMj6Cb-1780" target="WxyY-bU-lNOQhGJMj6Cb-1789">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1780" value="load from path" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="430" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1784" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="WxyY-bU-lNOQhGJMj6Cb-1781" target="WxyY-bU-lNOQhGJMj6Cb-1783">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1781" value="read xml file" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="210" y="320" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1786" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="WxyY-bU-lNOQhGJMj6Cb-1783" target="WxyY-bU-lNOQhGJMj6Cb-1785">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1783" value="conver to json" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="400" y="320" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1788" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="WxyY-bU-lNOQhGJMj6Cb-1785" target="WxyY-bU-lNOQhGJMj6Cb-1787">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1785" value="validate info and audio files" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="590" y="320" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1787" value="store in database" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="780" y="320" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1792" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="WxyY-bU-lNOQhGJMj6Cb-1789" target="WxyY-bU-lNOQhGJMj6Cb-1791">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1789" value="read sqlite" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="210" y="430" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1794" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="WxyY-bU-lNOQhGJMj6Cb-1791" target="WxyY-bU-lNOQhGJMj6Cb-1793">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1791" value="read sqlite" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="400" y="430" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1793" value="send hole json to client" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="590" y="430" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1797" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="WxyY-bU-lNOQhGJMj6Cb-1795" target="WxyY-bU-lNOQhGJMj6Cb-1796">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1795" value="update single song info" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="640" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1799" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;curved=1;" edge="1" parent="1" source="WxyY-bU-lNOQhGJMj6Cb-1796" target="WxyY-bU-lNOQhGJMj6Cb-1798">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1801" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;curved=1;" edge="1" parent="1" source="WxyY-bU-lNOQhGJMj6Cb-1796" target="WxyY-bU-lNOQhGJMj6Cb-1800">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1796" value="receive request" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="210" y="640" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1798" value="save to audio file" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="400" y="570" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1800" value="save to database" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="400" y="710" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1804" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="WxyY-bU-lNOQhGJMj6Cb-1802" target="WxyY-bU-lNOQhGJMj6Cb-1803">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1802" value="update album info" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="900" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1803" value="receive request" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="210" y="900" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1808" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="540" y="669.57" as="sourcePoint" />
+            <mxPoint x="620" y="669.57" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1809" value="response to client" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="640" y="640" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1810" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;curved=1;" edge="1" parent="1" target="WxyY-bU-lNOQhGJMj6Cb-1812">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="320" y="930" as="sourcePoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1811" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;curved=1;" edge="1" parent="1" target="WxyY-bU-lNOQhGJMj6Cb-1813">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="320" y="930" as="sourcePoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1812" value="save to audio file" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="400" y="830" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1813" value="save to database" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="400" y="970" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1814" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="540" y="929.57" as="sourcePoint" />
+            <mxPoint x="620" y="929.57" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1815" value="response to client" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="640" y="900" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WxyY-bU-lNOQhGJMj6Cb-1816" value="list of song info" style="ellipse;shape=cloud;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="110" y="810" width="120" height="80" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

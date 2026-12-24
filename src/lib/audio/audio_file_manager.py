@@ -152,10 +152,9 @@ class AudioFileManager:
         audio = AudioFileProcessor(old_full_path)
         # check if the file path is change because the artist or title or album changed
         finfo = new_einfo.to_file_meta_info()
-        if not audio.is_meta_info_changed(finfo):
-            return
-        audio.update_meta_info(finfo)
-        audio.save()
+        if audio.is_meta_info_changed(finfo):
+            audio.update_meta_info(finfo)
+            audio.save()
         if new_einfo.file_path == old_einfo.file_path:
             return
         self._move_file(new_full_path, old_full_path)

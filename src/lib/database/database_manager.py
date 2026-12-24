@@ -7,10 +7,20 @@ from sqlalchemy import case, create_engine, Engine, desc, func, literal
 from sqlalchemy.orm import Session
 from src.lib.database.database_orm import Base, DeletedMusic, Music, Playlist
 from src.lib.database.export import LibraryExportData
-from src.lib.entities.metadata import AlbumInfoLite, ArtistInfoLite, ExchangeMetaInfo, GenreInfoLite, PlayListsMetaInfo, RecentAddedInfoLite
+from src.lib.entities.metadata import (
+    AlbumInfoLite,
+    ArtistInfoLite,
+    ExchangeMetaInfo,
+    GenreInfoLite,
+    PlayListsMetaInfo,
+    PlaylistInfoLite,
+    RecentAddedInfoLite,
+)
 from datetime import datetime, timedelta
 from dateutil.relativedelta import relativedelta
+
 DATABASE_NAME = "online-music-library.sqlite"
+CURRENT_PLAYING = "@current_playing"
 
 
 class DatabaseManager:
@@ -45,20 +55,21 @@ class DatabaseManager:
             raise ValueError("library path must be absolute path")
         self._file_path = db_path
         self._db_conn_url = f"sqlite:///{self._file_path}"
-        try:
-            self._load()
-        except FileNotFoundError as e:
-            print(e)
-            self._create()
 
-    def _create(self):
+    def create(self):
         from src.lib.database.database_orm import Base
 
         # Create the database schema
+        if os.path.exists(self._db_conn_url):
+            raise FileExistsError("database already exist")
         self._engine = create_engine(self._db_conn_url)
         Base.metadata.create_all(self._engine)
+        current_playing = Playlist(id=1, name=CURRENT_PLAYING, song_ids=[])
+        with Session(self._engine) as session:
+            session.add(current_playing)
+            session.commit()
 
-    def _load(self):
+    def load(self):
         """
         load database file
         """
@@ -76,14 +87,55 @@ class DatabaseManager:
             session.add(music)
             session.commit()
 
-    def add_playlist(self, info: PlayListsMetaInfo):
+    def update_current_playlist(self, info: PlaylistInfoLite):
+        ppl = self.get_current_playlist()
+        with Session(self._engine) as session:
+            if ppl is None:
+                filtered_data = self.filter_props(info, Playlist)
+                pl = Playlist(**filtered_data)
+                pl.name = CURRENT_PLAYING
+                session.add(pl)
+            else:
+                ppl.song_ids = info.song_ids
+            session.commit()
+
+    def get_current_playlist(self) -> Playlist | None:
+        with Session(self._engine) as session:
+            ppl = (
+                session.query(Playlist).where(Playlist.name == CURRENT_PLAYING).first()
+            )
+            return ppl
+
+    def add_playlist(self, info: PlayListsMetaInfo | PlaylistInfoLite):
         filtered_data = self.filter_props(info, Playlist)
         pl = Playlist(**filtered_data)
         with Session(self._engine) as session:
             session.add(pl)
             session.commit()
 
+    def update_playlist(self, info: PlayListsMetaInfo | PlaylistInfoLite):
+        with Session(self._engine) as session:
+            ppl = session.query(Playlist).where(Playlist.id == info.id).first()
+            if ppl is None:
+                raise ValueError("can not find playlist")
+            ppl.song_ids = info.song_ids
+            session.commit()
+
+    def remove_playlist(self, id: int):
+        with Session(self._engine) as session:
+            pl = session.query(Playlist).where(Playlist.id == id).first()
+            if pl is None:
+                return
+            if pl.name == CURRENT_PLAYING:
+                raise ValueError("can not delete current playlist")
+            session.delete(pl)
+            session.commit()
+
     def filter_props(self, info: BaseModel, table_cls: type[Base]) -> dict:
+        """
+        exclude none value then filter with table props
+        remove id at last
+        """
         data = info.model_dump(exclude_none=True)
         nessesary_keys = table_cls.__table__.columns.keys()
         filtered_data = {}
@@ -109,41 +161,26 @@ class DatabaseManager:
         with Session(self._engine) as session:
             music = session.query(Music).filter(Music.id == id).first()
             if music:
-                data = {c.name: getattr(music, c.name)
-                        for c in Music.__table__.columns}
+                data = {c.name: getattr(music, c.name) for c in Music.__table__.columns}
                 deleted = DeletedMusic(**data)
                 session.add(deleted)
                 session.delete(music)
                 session.commit()
-
-    def delete_song_from_playlist(self, song_id: int, playlist_id: int):
+        # remove deleted song from playlist
         with Session(self._engine) as session:
-            playlist = session.query(Playlist).filter(
-                Playlist.id == playlist_id).first()
-            if playlist is not None:
-                songs = playlist.song_ids
-                songs = cast(list, songs)
-                songs.remove(song_id)
-                session.commit()
-
-    def validate_playlist(self, info: dict):
-        raise Exception("not implemented")
+            pls = session.query(Playlist).where(Playlist.song_ids.contains(id)).all()
+            for pl in pls:
+                if pl.song_ids:
+                    pl.song_ids.remove(id)
+            session.commit()
 
     def update_music(self, info: ExchangeMetaInfo):
         assert info.id is not None
         with Session(self._engine) as session:
-            music = session.query(Music).where(Music.id == info.id).first()
-            if music is None:
-                raise Exception("can not find any music in database")
-            db_info = ExchangeMetaInfo.model_validate(music.__dict__)
-            if info.model_dump() == db_info.model_dump():
-                return
             info.date_modified = datetime.now()
             filtered_data = self.filter_props(info, Music)
             stmt = (
-                session.query(Music)
-                .filter(Music.id == info.id)
-                .update(filtered_data)
+                session.query(Music).filter(Music.id == info.id).update(filtered_data)
             )
             if stmt == 0:
                 raise Exception("No record found to update")
@@ -219,9 +256,12 @@ class DatabaseManager:
 
     def get_ids_by_album(self) -> list[AlbumInfoLite]:
         with Session(self._engine) as session:
-            q_result = session.query(
-                Music.id, Music.album_artist, Music.album_name
-            ).order_by(Music.album_name).order_by(Music.track_number).all()
+            q_result = (
+                session.query(Music.id, Music.album_artist, Music.album_name)
+                .order_by(Music.album_name)
+                .order_by(Music.track_number)
+                .all()
+            )
 
         album_map: dict[tuple[str, str], list[int]] = {}
         for id_, album_artist, album_name in q_result:
@@ -230,11 +270,7 @@ class DatabaseManager:
 
         albums: list[AlbumInfoLite] = []
         for (artist, name), ids in album_map.items():
-            albums.append(AlbumInfoLite(
-                artist=artist,
-                name=name,
-                song_ids=ids
-            ))
+            albums.append(AlbumInfoLite(artist=artist, name=name, song_ids=ids))
 
         return albums
 
@@ -247,8 +283,9 @@ class DatabaseManager:
         # Build nested dict: genre -> artist -> album -> [ids]
         genre_dict: dict[str, dict[str, dict[str, list[int]]]] = {}
         for id_, genre, album_artist, album_name in q_result:
-            genre_dict.setdefault(genre, {}).setdefault(
-                album_artist, {}).setdefault(album_name, []).append(id_)
+            genre_dict.setdefault(genre, {}).setdefault(album_artist, {}).setdefault(
+                album_name, []
+            ).append(id_)
 
         # Convert nested dict to Pydantic models
         genres: list[GenreInfoLite] = []
@@ -257,54 +294,48 @@ class DatabaseManager:
             for artist, albums_map in artists_map.items():
                 albums_list: list[AlbumInfoLite] = []
                 for album_name, ids in albums_map.items():
-                    albums_list.append(AlbumInfoLite(
-                        artist=artist,
-                        name=album_name,
-                        song_ids=ids
-                    ))
-                artists_list.append(ArtistInfoLite(
-                    artist=artist,
-                    albums=albums_list
-                ))
+                    albums_list.append(
+                        AlbumInfoLite(artist=artist, name=album_name, song_ids=ids)
+                    )
+                artists_list.append(ArtistInfoLite(artist=artist, albums=albums_list))
             genres.append(GenreInfoLite(genre=genre, artists=artists_list))
 
         return genres
 
     def get_ids_by_artist(self) -> list[ArtistInfoLite]:
         with Session(self._engine) as session:
-            q_result = session.query(
-                Music.id, Music.album_artist, Music.album_name
-            ).order_by(func.lower(Music.album_artist), func.lower(Music.album_name)).order_by(Music.track_number).all()
+            q_result = (
+                session.query(Music.id, Music.album_artist, Music.album_name)
+                .order_by(func.lower(Music.album_artist), func.lower(Music.album_name))
+                .order_by(Music.track_number)
+                .all()
+            )
 
         # Build mapping: artist -> album -> [ids]
         artist_map: dict[str, dict[str, list[int]]] = {}
         for id_, album_artist, album_name in q_result:
-            artist_map.setdefault(album_artist, {}).setdefault(
-                album_name, []).append(id_)
+            artist_map.setdefault(album_artist, {}).setdefault(album_name, []).append(
+                id_
+            )
 
         # Convert to Pydantic models
         artists: list[ArtistInfoLite] = []
         for artist, albums_map in artist_map.items():
             albums: list[AlbumInfoLite] = []
             for album_name, ids in albums_map.items():
-                albums.append(AlbumInfoLite(
-                    artist=artist,
-                    name=album_name,
-                    song_ids=ids
-
-                ))
-            artists.append(ArtistInfoLite(
-                artist=artist,
-                albums=albums
-            ))
+                albums.append(
+                    AlbumInfoLite(artist=artist, name=album_name, song_ids=ids)
+                )
+            artists.append(ArtistInfoLite(artist=artist, albums=albums))
 
         return artists
 
     def get_id_by_recent_added(self) -> dict[str, dict[tuple[str, str], list[int]]]:
         now = datetime.now()
         start_of_today = datetime(now.year, now.month, now.day)
-        this_week = start_of_today - \
-            timedelta(days=start_of_today.weekday())  # Monday start
+        this_week = start_of_today - timedelta(
+            days=start_of_today.weekday()
+        )  # Monday start
         last_week = this_week - timedelta(weeks=1)
         this_month = datetime(now.year, now.month, 1)
         last_month = this_month - relativedelta(months=1)
@@ -330,8 +361,9 @@ class DatabaseManager:
 
         with Session(self._engine) as session:
             rows = (
-                session.query(Music.id, Music.date_added,
-                              Music.album_artist, Music.album_name)
+                session.query(
+                    Music.id, Music.date_added, Music.album_artist, Music.album_name
+                )
                 .order_by(desc(Music.date_added))
                 .order_by(Music.track_number)
                 .all()
@@ -343,42 +375,46 @@ class DatabaseManager:
 
         return {k: dict(v) for k, v in buckets.items()}
 
-# region playlists
+    # region playlists
     def get_50_most_played(self) -> list[int]:
         with Session(self._engine) as session:
-            ids = (session.query(Music.id)
-                   .where(Music.play_count != None)
-                   .order_by(desc(Music.play_count))
-                   .limit(50)
-                   .all())
+            ids = (
+                session.query(Music.id)
+                .where(Music.play_count != None)
+                .order_by(desc(Music.play_count))
+                .limit(50)
+                .all()
+            )
             ids_int: list[int] = [row[0] for row in ids]
             return ids_int
 
     def get_50_recent_played(self) -> list[int]:
         with Session(self._engine) as session:
-            ids = (session.query(Music.id)
-                   .where(Music.last_played_date != None)
-                   .order_by(desc(Music.last_played_date))
-                   .limit(50)
-                   .all())
+            ids = (
+                session.query(Music.id)
+                .where(Music.last_played_date != None)
+                .order_by(desc(Music.last_played_date))
+                .limit(50)
+                .all()
+            )
             ids_int: list[int] = [row[0] for row in ids]
             return ids_int
 
     def get_50_recent_added(self) -> list[int]:
         with Session(self._engine) as session:
-            ids = (session.query(Music.id)
-                   .where(Music.date_added != None)
-                   .order_by(desc(Music.date_added))
-                   .limit(50)
-                   .all())
+            ids = (
+                session.query(Music.id)
+                .where(Music.date_added != None)
+                .order_by(desc(Music.date_added))
+                .limit(50)
+                .all()
+            )
             ids_int: list[int] = [row[0] for row in ids]
             return ids_int
 
 
 if __name__ == "__main__":
-    db = DatabaseManager(
-        "/workspaces/online-music-library/backend/src/static/"
-    )
+    db = DatabaseManager("/workspaces/online-music-library/backend/src/static/")
     # from src.lib.audio.audio_processor import AudioFileProcessor
 
     # audio = AudioFileProcessor(
