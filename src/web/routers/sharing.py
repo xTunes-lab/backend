@@ -1,10 +1,12 @@
-import os
+import ipaddress
+import socket
+import re
 import zipfile
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 
-import requests
+import urllib3
 from fastapi import APIRouter, Depends, File, UploadFile, HTTPException
 from fastapi.responses import StreamingResponse
 from mutagen import MutagenError
@@ -28,15 +30,13 @@ class ShareLink(BaseModel):
 def add_music_from_sharing_link(
     link: ShareLink, library: LibraryManager = Depends(get_library)
 ):
-    """Import only from explicitly connected xTunes libraries, never arbitrary URLs."""
-    origins = {
-        item.strip().rstrip("/")
-        for item in os.getenv("XTUNES_SHARE_ORIGINS", "").split(",")
-        if item.strip()
-    }
+    """Fetch an xTunes bundle directly from a public endpoint."""
     try:
         parsed = urlsplit(link.url)
-        origin = f"{parsed.scheme}://{parsed.netloc}"
+        host = (parsed.hostname or "").encode("idna").decode("ascii")
+        port = parsed.port
+        if not re.fullmatch(r"[a-zA-Z0-9.:-]+", host) or port == 0:
+            raise ValueError
         query = parse_qs(parsed.query, strict_parsing=True)
         [track] = query["id"]
         if (
@@ -52,30 +52,61 @@ def add_music_from_sharing_link(
             raise ValueError
     except (KeyError, ValueError) as exc:
         raise HTTPException(422, "Expected an xTunes bundle link") from exc
-    if origin not in origins:
-        raise HTTPException(
-            403, "Connect this xTunes library in XTUNES_SHARE_ORIGINS first"
+    try:
+        addresses = socket.getaddrinfo(
+            host,
+            port or (443 if parsed.scheme == "https" else 80),
+            type=socket.SOCK_STREAM,
         )
+    except OSError as exc:
+        raise HTTPException(502, "Cannot resolve the sharing host") from exc
+    # Connect to the validated address directly to prevent a second DNS lookup.
+    ips = [ipaddress.ip_address(item[4][0]) for item in addresses]
+    if not ips or any(
+        not ip.is_global
+        or ip.is_multicast
+        or ip.is_reserved
+        or getattr(ip, "ipv4_mapped", None)
+        for ip in ips
+    ):
+        raise HTTPException(403, "Sharing links require a public address")
+    address = str(ips[0])
+    authority = f"[{host}]" if ":" in host else host
+    if port:
+        authority += f":{port}"
+    pool = (
+        urllib3.HTTPSConnectionPool(
+            address,
+            port,
+            server_hostname=host,
+            assert_hostname=host,
+            cert_reqs="CERT_REQUIRED",
+        )
+        if parsed.scheme == "https"
+        else urllib3.HTTPConnectionPool(address, port)
+    )
     payload = BytesIO()
     try:
-        with requests.Session() as client:
-            client.trust_env = False
-            with client.get(
-                origin + "/download_music_bundle_by_id",
-                params={"id": int(track)},
-                allow_redirects=False,
-                stream=True,
-                timeout=(5, 20),
+        with pool as client:
+            with client.request(
+                "GET",
+                f"/download_music_bundle_by_id?id={int(track)}",
+                headers={"Host": authority},
+                redirect=False,
+                retries=False,
+                preload_content=False,
+                decode_content=False,
+                timeout=urllib3.Timeout(connect=5, read=20),
             ) as response:
-                if response.status_code != 200:
+                if response.status != 200:
                     raise HTTPException(
                         502, "Connected library did not return a bundle"
                     )
-                for block in response.iter_content(65536):
+                for block in response.stream(65536):
                     if payload.tell() + len(block) > MAX_BUNDLE:
                         raise HTTPException(413, "Bundle too large")
                     payload.write(block)
-    except requests.RequestException as exc:
+    except (urllib3.exceptions.HTTPError, OSError) as exc:
         raise HTTPException(502, "Connected library unavailable") from exc
     payload.seek(0)
     return import_bundle(payload, library)

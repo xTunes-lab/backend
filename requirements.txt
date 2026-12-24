@@ -12,3 +12,4 @@ pykakasi
 
 regex
 requests
+urllib3>=2.2

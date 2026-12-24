@@ -419,24 +419,31 @@ def test_share_not_null(c, container):
     )
 
 
-def test_connected_share(c, container, tmp_path, monkeypatch):
+def test_connected_share(c, container, tmp_path):
     origin = "https://library.example"
     path = "/download_music_bundle_by_id?id=1"
     data = c.get(path).content
     dest = tmp_path / "other"
     dest.mkdir()
     setup(c, dest)
-    monkeypatch.delenv("XTUNES_SHARE_ORIGINS", raising=False)
     endpoint = "/add_music_from_sharing_link"
     body = {"url": origin + path}
-    assert c.post(endpoint, json=body).status_code == 403
-    monkeypatch.setenv("XTUNES_SHARE_ORIGINS", origin)
-    with patch("requests.Session.get") as fetch:
+    with (
+        patch(
+            "socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 443))]
+        ),
+        patch("urllib3.HTTPSConnectionPool") as pool,
+    ):
+        fetch = pool.return_value.__enter__.return_value.request
         response = fetch.return_value.__enter__.return_value
-        response.status_code = 200
-        response.iter_content.return_value = [data]
+        response.status = 302
+        assert c.post(endpoint, json=body).status_code == 502
+        response.status = 200
+        response.stream.return_value = [data]
         ok(c.post(endpoint, json=body))
-        assert fetch.call_args.kwargs["allow_redirects"] is False
+        assert pool.call_args.args[0] == "93.184.216.34"
+        assert pool.call_args.kwargs["server_hostname"] == "library.example"
+        assert fetch.call_args.kwargs["redirect"] is False
         assert meta(c)["title"] == "Fixture"
         assert c.post(endpoint, json=body).status_code == 409
 
@@ -451,3 +458,11 @@ def test_organize_tracks(c, db, container):
     assert ok(c.post("/organize_audio_files"))["updated"] == 1
     assert target.read_bytes() == DATA and not container.exists()
     assert ok(c.post("/organize_audio_files"))["unchanged"] == 1
+
+
+@pytest.mark.parametrize(
+    "host", ["127.0.0.1", "192.168.1.2", "[::1]", "169.254.169.254"]
+)
+def test_private_share_rejected(c, db, host):
+    url = f"https://{host}/download_music_bundle_by_id?id=1"
+    assert c.post("/add_music_from_sharing_link", json={"url": url}).status_code == 403
