@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from src.lib.audio.library_manager import LibraryManager
 from src.lib.entities.contracts import OkResponse
 from src.lib.entities.metadata import PlaylistInfoLite
@@ -18,5 +18,8 @@ def update_playlists(
 
 @router.post("/delete_playlist")
 def delete_playlist(id: int, library: LibraryManager = Depends(get_library)):
-    library.delete_playlist(id)
+    try:
+        library.delete_playlist(id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     return OkResponse()

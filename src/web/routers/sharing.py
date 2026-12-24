@@ -1,26 +1,84 @@
-from pathlib import Path, PurePosixPath
-from fastapi import APIRouter, Depends, File, UploadFile
-from pydantic import ValidationError
-from src.lib.audio.library_manager import LibraryManager
-from src.lib.entities.contracts import NotificationMessage, OkResponse
-from src.lib.entities.metadata import ExchangeMetaInfo, PlaylistInfoLite
-from src.lib.entities.notification import NotificationType
-from src.web.routers.library import get_library
-from src.web.routers.notification import music_update_manager
+import os
 import zipfile
 from io import BytesIO
-from fastapi import Depends, HTTPException
+from pathlib import Path
+from urllib.parse import urlsplit, parse_qs
+
+import requests
+from fastapi import APIRouter, Depends, File, UploadFile, HTTPException
 from fastapi.responses import StreamingResponse
+from mutagen import MutagenError
+from pydantic import BaseModel
+
+from src.lib.audio.library_manager import LibraryManager
+from src.lib.entities.contracts import OkResponse
+from src.lib.entities.metadata import ExchangeMetaInfo
+from src.web.routers.library import get_library
+from src.web.routers.notification import notify_music_update
 
 router = APIRouter(tags=["Sharing"])
+MAX_BUNDLE = 110 * 1024 * 1024
+
+
+class ShareLink(BaseModel):
+    url: str
 
 
 @router.post("/add_music_from_sharing_link")
 def add_music_from_sharing_link(
-    id: int,
-    library: LibraryManager = Depends(get_library),
+    link: ShareLink, library: LibraryManager = Depends(get_library)
 ):
-    pass
+    """Import only from explicitly connected xTunes libraries, never arbitrary URLs."""
+    origins = {
+        item.strip().rstrip("/")
+        for item in os.getenv("XTUNES_SHARE_ORIGINS", "").split(",")
+        if item.strip()
+    }
+    try:
+        parsed = urlsplit(link.url)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        query = parse_qs(parsed.query, strict_parsing=True)
+        [track] = query["id"]
+        if (
+            parsed.scheme not in ("http", "https")
+            or parsed.username is not None
+            or parsed.path != "/download_music_bundle_by_id"
+            or parsed.fragment
+            or set(query) != {"id"}
+            or not track.isascii()
+            or not track.isdigit()
+            or int(track) < 1
+        ):
+            raise ValueError
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(422, "Expected an xTunes bundle link") from exc
+    if origin not in origins:
+        raise HTTPException(
+            403, "Connect this xTunes library in XTUNES_SHARE_ORIGINS first"
+        )
+    payload = BytesIO()
+    try:
+        with requests.Session() as client:
+            client.trust_env = False
+            with client.get(
+                origin + "/download_music_bundle_by_id",
+                params={"id": int(track)},
+                allow_redirects=False,
+                stream=True,
+                timeout=(5, 20),
+            ) as response:
+                if response.status_code != 200:
+                    raise HTTPException(
+                        502, "Connected library did not return a bundle"
+                    )
+                for block in response.iter_content(65536):
+                    if payload.tell() + len(block) > MAX_BUNDLE:
+                        raise HTTPException(413, "Bundle too large")
+                    payload.write(block)
+    except requests.RequestException as exc:
+        raise HTTPException(502, "Connected library unavailable") from exc
+    payload.seek(0)
+    return import_bundle(payload, library)
 
 
 @router.get("/download_music_bundle_by_id")
@@ -55,59 +113,42 @@ def download_music_bundle_by_id(
 
 
 @router.post("/import_from_bundle")
-async def import_from_bundle(
-    bundle: UploadFile = File(...),
-    library: LibraryManager = Depends(get_library),
+def import_from_bundle(
+    bundle: UploadFile = File(...), library: LibraryManager = Depends(get_library)
 ):
-    if not bundle.filename or not bundle.filename.lower().endswith(".zip"):
-        raise HTTPException(status_code=400, detail="bundle must be a zip file")
+    if not (bundle.filename or "").lower().endswith(".zip"):
+        raise HTTPException(400, "Expected a ZIP file")
+    if bundle.size and bundle.size > MAX_BUNDLE:
+        raise HTTPException(413, "Bundle too large")
+    return import_bundle(bundle.file, library)
 
+
+def import_bundle(stream, library: LibraryManager):
     try:
-        payload = await bundle.read()
-        with zipfile.ZipFile(BytesIO(payload)) as zf:
-            info_name = next(
-                (name for name in zf.namelist() if Path(name).name == "info.json"),
-                None,
-            )
-            if info_name is None:
-                raise ValueError("bundle missing info.json")
-
-            info_data = zf.read(info_name).decode("utf-8")
-            einfo = ExchangeMetaInfo.model_validate_json(info_data)
-
-            audio_name = next(
-                (
-                    name
-                    for name in zf.namelist()
-                    if Path(name).name != "info.json" and not name.endswith("/")
-                ),
-                None,
-            )
-            if audio_name is None:
-                raise ValueError("bundle missing audio file")
-
-            audio_data = zf.read(audio_name)
-            if not audio_data:
-                raise ValueError("audio file is empty")
-
-            if not einfo.file_path:
-                einfo.file_path = Path(audio_name).name
-
-            library.add_audio(BytesIO(audio_data), einfo)
-    except (ValueError, TypeError, UnicodeDecodeError, ValidationError, zipfile.BadZipFile) as exc:
-        detail = str(exc)
-        if isinstance(exc, ValidationError):
-            detail = f"invalid metadata in bundle: {exc}"
-        elif isinstance(exc, zipfile.BadZipFile):
-            detail = "invalid zip bundle"
-        raise HTTPException(status_code=400, detail=detail) from exc
+        with zipfile.ZipFile(stream) as archive:
+            files = [entry for entry in archive.infolist() if not entry.is_dir()]
+            if len(files) != 2 or sum(entry.file_size for entry in files) > MAX_BUNDLE:
+                raise HTTPException(
+                    400, "Expected one info.json and one M4A file within 110 MiB"
+                )
+            [metadata] = [
+                entry for entry in files if Path(entry.filename).name == "info.json"
+            ]
+            [audio] = [
+                entry for entry in files if entry.filename.lower().endswith(".m4a")
+            ]
+            if not audio.file_size or metadata.file_size > 10 * 1024 * 1024:
+                raise HTTPException(400, "Invalid bundle content size")
+            info = ExchangeMetaInfo.model_validate_json(archive.read(metadata))
+            info.id = None
+            info.file_path = None
+            info.compute_file_path()
+            with archive.open(audio) as content:
+                library.add_audio(content, info)
     except FileExistsError as exc:
-        raise HTTPException(
-            status_code=409, detail="song already exists in library"
-        ) from exc
+        raise HTTPException(409, "Song already exists") from exc
+    except (ValueError, MutagenError, zipfile.BadZipFile, NotImplementedError) as exc:
+        raise HTTPException(400, "Invalid music bundle") from exc
 
-    message = NotificationMessage(type=NotificationType.MUSIC_UPDATE)
-    import asyncio
-
-    asyncio.run(music_update_manager.broadcast(message))
+    notify_music_update()
     return OkResponse()

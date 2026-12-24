@@ -19,16 +19,15 @@ class WebsocketManager:
         self.pool[WebsocketManager.get_ip_port(websocket)] = websocket
 
     async def disconnect(self, websocket: WebSocket):
-        del self.pool[WebsocketManager.get_ip_port(websocket)]
+        self.pool.pop(WebsocketManager.get_ip_port(websocket), None)
         try:
             await websocket.close()
-        except:
+        except Exception:
             pass
 
     async def broadcast(self, message: BaseModel):
-        for key in self.pool.keys():
+        for client in list(self.pool.values()):
             try:
-                client = self.pool[key]
                 await client.send_text(message.model_dump_json())
             except Exception as e:
                 print(e)

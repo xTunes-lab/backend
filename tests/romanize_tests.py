@@ -13,6 +13,7 @@ class RomanizeTests(TestCase):
 
 
 class TestModel(BaseModel):
+    __test__ = False
     data: bool
 
 

@@ -32,10 +32,3 @@ if __name__ == "__main__":
     import uvicorn
 
     uvicorn.run(app, host="0.0.0.0", port=8080)
-
-# frontend_build_path = Path(__file__).resolve().parent.parent/"static/build"
-# app.mount("/", StaticFiles(directory=frontend_build_path, html=True), name="webapp")
-if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run(app, host="0.0.0.0", port=8080)

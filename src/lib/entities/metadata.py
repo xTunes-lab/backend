@@ -129,12 +129,10 @@ class FileMetaInfo(BaseModel):
         cover = MP4Cover(img_bytes, img_type)
         return cover
 
-    def model_dump(self, by_alias=True, exclude_none=True):
-        d = super().model_dump(by_alias=by_alias, exclude_none=exclude_none)
-        return d
-
-    def model_dump_json(self):
-        raise TypeError("meta info for file dump to json is not valid")
+    def model_dump(self, **kwargs):
+        kwargs.setdefault("by_alias", True)
+        kwargs.setdefault("exclude_none", True)
+        return super().model_dump(**kwargs)
 
     @field_validator(*LIST_FILE_TYPE_PROPS, mode="before")
     def list_parser(cls, value):
@@ -242,14 +240,6 @@ class ExchangeMetaInfo(BaseModel):
         else:
             raise ValueError("list value have more than 1 item")
 
-    def model_dump(self, by_alias=False, exclude_none=False):
-        d = super().model_dump(by_alias=by_alias, exclude_none=exclude_none)
-        return d
-
-    def model_dump_json(self, by_alias=False, exclude_none=False):
-        d = super().model_dump_json(by_alias=by_alias, exclude_none=exclude_none)
-        return d
-
     def to_file_meta_info(self) -> FileMetaInfo:
         d = self.model_dump()
         if self.track_number and self.track_count:
@@ -291,7 +281,10 @@ class ExchangeMetaInfo(BaseModel):
 
     def generate_audio_file_path(self) -> str:
         if not self.is_essential_info_presented:
-            raise Exception("audio essential info is not presented")
+            raise ValueError("Missing essential audio metadata")
+        for part in (self.album_artist, self.album_name, self.title):
+            if not part or part in (".", "..") or any(ch in part for ch in ("/", "\\", "\0")):
+                raise ValueError("Invalid artist, album or title for a file path")
         disk_name = ""
         if self.disk_count and self.disk_count > 1:
             disk_name = f"{self.disk_number}-"

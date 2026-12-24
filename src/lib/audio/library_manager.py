@@ -1,6 +1,8 @@
 from datetime import datetime
 import plistlib
 import os
+from pathlib import Path
+from src.lib.audio.audio_file_manager import ITUNES_AUDIO_INNER_PATH
 from typing import IO
 
 from src.lib.audio.audio_processor import AudioFileProcessor
@@ -34,13 +36,16 @@ class LibraryManager:
 
     def create(self):
         self.db_manager = DatabaseManager(self.lib_path)
-        self.db_manager.create()
+        Path(self.lib_path, ITUNES_AUDIO_INNER_PATH).mkdir(parents=True, exist_ok=True)
         self.au_manager = AudioFileManager(self.lib_path)
+        self.db_manager.create()
 
     def load(self):
         self.db_manager = DatabaseManager(self.lib_path)
-        self.db_manager.load()
+        if not Path(self.lib_path, DATABASE_NAME).is_file():
+            raise FileNotFoundError("Database file not found")
         self.au_manager = AudioFileManager(self.lib_path)
+        self.db_manager.load()
 
     def __init__(self, lib_path: str) -> None:
         """
@@ -49,19 +54,39 @@ class LibraryManager:
         """
         # we only read abs path
         if not os.path.isabs(lib_path):
-            raise Exception("library path must be absolute path")
+            raise ValueError("library path must be absolute path")
 
         self.lib_path = lib_path
 
     def organize_audio_file(self):
-        #! /iTunes music/artist/album/song.m4a
-        m4a_files: list[str] = AudioFileManager.get_all_m4a_files(self.lib_path)
-        for file in m4a_files:
-            self.au_manager.process_single_song(file)
-        musics = self.db_manager.get_all_music()
-        einfos = [ExchangeMetaInfo.model_validate(music) for music in musics]
-        for info in einfos:
-            pass
+        """Move only catalogued files. Never replace a different file."""
+        result = {"updated": 0, "unchanged": 0, "failed": []}
+        for row in self.db_manager.get_all_music():
+            try:
+                info = ExchangeMetaInfo.model_validate(row.__dict__)
+                if not info.file_path or not info.is_essential_info_presented:
+                    raise ValueError("Missing path or album metadata")
+                old = Path(self.au_manager.get_full_path(info.file_path))
+                relative = info.generate_audio_file_path()
+                new = Path(self.au_manager.get_full_path(relative))
+                if not old.is_file():
+                    raise FileNotFoundError("Audio file missing")
+                if old == new:
+                    result["unchanged"] += 1
+                    continue
+                new.parent.mkdir(parents=True, exist_ok=True)
+                # A hard link reserves the destination atomically without overwriting.
+                os.link(old, new)
+                try:
+                    self.db_manager.set_file_path(row.id, info.file_path, relative)
+                except Exception:
+                    new.unlink()
+                    raise
+                old.unlink()
+                result["updated"] += 1
+            except Exception as exc:
+                result["failed"].append({"id": row.id, "reason": str(exc)})
+        return result
 
     def get_all_song_ids(self) -> list[int]:
         ids = self.db_manager.get_all_music_ids()
@@ -135,8 +160,6 @@ class LibraryManager:
         """
         we import from itunes library export xml
         """
-        if not self.db_manager.is_database_empty():
-            raise RuntimeError("database should be empty for import from itunes xml")
         json_obj = plistlib.loads(xml_content)
         einfos = []
         tracks = json_obj["Tracks"].values()
@@ -151,11 +174,7 @@ class LibraryManager:
             pl = PlayListsMetaInfo.model_validate(playlistitem)
             pls.append(pl)
 
-        # save to database
-        for einfo in einfos:
-            self.db_manager.add_music(einfo)
-        for pl in pls:
-            self.db_manager.add_playlist(pl)
+        self.db_manager.import_library(einfos, pls)
 
     def get_ids_by_artist(self) -> list[ArtistInfoLite]:
         return self.db_manager.get_ids_by_artist()
@@ -218,35 +237,30 @@ class LibraryManager:
         return full_path
 
     def update_meta_info(self, new_info: ExchangeMetaInfo) -> bool:
-        """
-        update meta info without covers image
-        """
-        new_info.covers = None
-        if new_info.id is None:
-            raise ValueError("Meta info must have id for updating database")
-        music_data = self.db_manager.get_music_by_id(new_info.id)
-        if music_data is None:
-            raise ValueError("Can not find any music data in database")
-        old_einfo = ExchangeMetaInfo.model_validate(music_data.__dict__)
+        from src.lib.utils.artwork_helper import ArtworkHelper
 
-        if not ExchangeMetaInfo.is_require_update(new_info, old_einfo):
+        if new_info.id is None:
+            raise ValueError("Missing song id")
+        old = self.get_meta_info_by_id(new_info.id)
+        if not old:
+            raise ValueError("Song not found")
+        changes = new_info.model_dump(exclude_unset=True, exclude={
+            "id", "file_path", "date_added", "date_modified",
+        })
+        if changes.get("covers"):
+            changes["covers"] = [ArtworkHelper.normalize_cover(c) for c in changes["covers"]]
+        if "title" in changes and not changes["title"]:
+            raise ValueError("Title is required")
+        changes = {key: val for key, val in changes.items() if getattr(old, key) != val}
+        if not changes:
             return False
-        self.db_manager.update_music(new_info)
-        music_data = self.db_manager.get_music_by_id(new_info.id)
-        updated_einfo = ExchangeMetaInfo.model_validate(music_data.__dict__)
-        # todo check whether need update audio (at least iTunes do not update audio file)
-        self.au_manager.update_audio_meta_data(updated_einfo, old_einfo)
+        updated = old.model_copy(update=changes)
+        self.au_manager.update_audio_meta_data(updated, old)
+        self.db_manager.patch_music(new_info.id, changes)
         return True
 
     def update_album_picture(self, id: int, picture: str):
-        music_data = self.db_manager.get_music_by_id(id)
-        if music_data is None:
-            raise ValueError("Can not find any music data in database")
-        old_info = ExchangeMetaInfo.model_validate(music_data.__dict__)
-        new_info = ExchangeMetaInfo.model_validate(music_data.__dict__)
-        new_info.covers = [picture]
-        self.db_manager.update_music(new_info)
-        self.au_manager.update_audio_meta_data(old_info, new_info)
+        return self.update_meta_info(ExchangeMetaInfo(id=id, covers=[picture]))
 
     def delete_song(self, id: int, delete_file: bool = False) -> None:
         # remove file on storage
@@ -265,8 +279,14 @@ class LibraryManager:
     def add_audio(self, file_io: IO, einfo: ExchangeMetaInfo) -> None:
         # check if exist same song
         # einfo will update inside add_song because its reference type
-        self.au_manager.add_song(file_io, einfo, self.lib_path)
-        self.db_manager.add_music(einfo)
+        if self.db_manager.get_music_by_meta(einfo) is not None:
+            raise FileExistsError("Song already exists")
+        created = self.au_manager.add_song(file_io, einfo, self.lib_path)
+        try:
+            self.db_manager.add_music(einfo)
+        except Exception:
+            created.unlink(missing_ok=True)
+            raise
 
     def get_50_most_played(self) -> PlaylistInfoLite:
         ids = self.db_manager.get_50_most_played()

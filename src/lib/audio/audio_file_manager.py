@@ -91,14 +91,14 @@ class AudioFileManager:
         """get file meta info from a file path"""
         assert einfo.file_path is not None
         lib_path = os.path.join(self.base_path, ITUNES_AUDIO_INNER_PATH)
-        audio_path = os.path.join(lib_path, einfo.file_path)
+        audio_path = self.get_full_path(einfo.file_path)
         au = AudioFileProcessor(audio_path)
         return au.info
 
     def delete_song(self, einfo: ExchangeMetaInfo):
         assert einfo.file_path is not None
         lib_path = os.path.join(self.base_path, ITUNES_AUDIO_INNER_PATH)
-        audio_path = os.path.join(lib_path, einfo.file_path)
+        audio_path = self.get_full_path(einfo.file_path)
         au = AudioFileProcessor(audio_path)
         au.delete()
 
@@ -107,7 +107,8 @@ class AudioFileManager:
         tmp_dir = Path(tempfile.gettempdir())
         tmp_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(suffix=".m4a", delete=True) as tmp:
-            tmp.write(file_io.read())
+            shutil.copyfileobj(file_io, tmp)
+            tmp.flush()
             einfo.date_added = datetime.now()
             audio = AudioFileProcessor(tmp.name)
             audio_info = audio.info
@@ -119,15 +120,16 @@ class AudioFileManager:
             audio.save()
             einfo.compute_file_path()
             assert einfo.file_path is not None
-            relative_path = os.path.join(
-                "iTunes/iTunes Media/Music", einfo.file_path)
-            full_path = os.path.join(lib_path, relative_path)
-            if os.path.exists(full_path):
-                raise FileExistsError(
-                    "file already exist, we can not add the audio"
-                )
-            Path(full_path).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(tmp.name, full_path)
+            destination = Path(self.get_full_path(einfo.file_path))
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with destination.open("xb") as out:
+                try:
+                    with open(tmp.name, "rb") as source:
+                        shutil.copyfileobj(source, out)
+                except Exception:
+                    destination.unlink(missing_ok=True)
+                    raise
+            return destination
 
     def is_audio_file_exist(self, einfo: ExchangeMetaInfo) -> bool:
         """
@@ -141,9 +143,9 @@ class AudioFileManager:
 
     def update_audio_meta_data(self, new_einfo: ExchangeMetaInfo, old_einfo: ExchangeMetaInfo):
         # if the original audio file is not exist
-        assert old_einfo.file_path
+        if not old_einfo.file_path or not new_einfo.file_path:
+            return
         old_full_path = self.get_full_path(old_einfo.file_path)
-        assert new_einfo.file_path
         new_full_path = self.get_full_path(new_einfo.file_path)
         if not self.is_audio_file_exist(old_einfo):
             print("skip file edit")
@@ -169,6 +171,8 @@ class AudioFileManager:
         delete_different_empty_dirs(old_full_path, new_full_path)
 
     def get_full_path(self, relative_path: str) -> str:
-        full_path = Path(self.base_path, ITUNES_AUDIO_INNER_PATH,
-                         relative_path)
-        return full_path.as_posix()
+        root = Path(self.base_path, ITUNES_AUDIO_INNER_PATH).resolve()
+        path = (root / relative_path).resolve()
+        if not path.is_relative_to(root) or path.suffix.lower() != ".m4a":
+            raise ValueError("Expected an M4A file inside the selected library")
+        return str(path)

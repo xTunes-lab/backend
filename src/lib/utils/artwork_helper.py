@@ -56,8 +56,25 @@ class ArtworkHelper:
             raise Exception("not valid image type")
 
     @staticmethod
+    def normalize_cover(value: str) -> str:
+        """Accept legacy bare Base64 and data URLs, storing a verified image type."""
+        from PIL import Image
+        payload = value.split(",", 1)[-1]
+        try:
+            raw = base64.b64decode(payload, validate=True)
+            with Image.open(BytesIO(raw)) as image:
+                if image.format not in ("JPEG", "PNG"):
+                    raise ValueError("Expected JPEG or PNG artwork")
+                mime = image.format.lower()
+                image.verify()
+        except (OSError, SyntaxError, Image.DecompressionBombError, ValueError) as exc:
+            raise ValueError("Invalid artwork") from exc
+        return f"data:image/{mime};base64,{payload}"
+
+    @staticmethod
     def resize_artwork(img_b64: str, size=(400, 400)):
         from PIL import Image
+        img_b64 = ArtworkHelper.normalize_cover(img_b64)
         prefix, data = img_b64.split(",")
         data_bytes = base64.b64decode(data)
         img = Image.open(BytesIO(data_bytes))
@@ -76,6 +93,7 @@ class ArtworkHelper:
 
     @staticmethod
     def b64_to_cover(img: str) -> MP4Cover:
+        img = ArtworkHelper.normalize_cover(img)
         img_type = ArtworkHelper.get_b64_image_type(img)
         _, data = img.split(",")
         img_bytes = base64.b64decode(data)

@@ -1,6 +1,8 @@
 from collections import defaultdict
 from datetime import datetime, timedelta
 import os
+from pathlib import Path
+from sqlalchemy.engine import URL
 from typing import cast
 from pydantic import BaseModel
 from sqlalchemy import case, create_engine, Engine, desc, func, literal
@@ -37,7 +39,7 @@ class DatabaseManager:
     """
     The sql file path
     """
-    _db_conn_url: str
+    _db_conn_url: URL
     """
     The sql connection link
     """
@@ -48,34 +50,61 @@ class DatabaseManager:
             base_path(str): the music audio files location upper folder
         """
         if not os.path.isdir(lib_path):
-            raise Exception("library path must be a dir")
+            raise NotADirectoryError("Library path must be a directory")
 
         db_path = os.path.join(lib_path, DATABASE_NAME)
         if not os.path.isabs(db_path):
             raise ValueError("library path must be absolute path")
         self._file_path = db_path
-        self._db_conn_url = f"sqlite:///{self._file_path}"
+        self._db_conn_url = URL.create("sqlite", database=self._file_path)
 
     def create(self):
-        from src.lib.database.database_orm import Base
-
-        # Create the database schema
-        if os.path.exists(self._db_conn_url):
-            raise FileExistsError("database already exist")
+        # Reserve the filename exclusively so that a second create cannot reset a library.
+        path = Path(self._file_path)
+        path.touch(exist_ok=False)
         self._engine = create_engine(self._db_conn_url)
-        Base.metadata.create_all(self._engine)
-        current_playing = Playlist(id=1, name=CURRENT_PLAYING, song_ids=[])
-        with Session(self._engine) as session:
-            session.add(current_playing)
-            session.commit()
+        try:
+            Base.metadata.create_all(self._engine)
+            self._ensure_queue()
+        except Exception:
+            self._engine.dispose()
+            path.unlink(missing_ok=True)
+            raise
+
+    def _ensure_queue(self):
+        with Session(self._engine) as session, session.begin():
+            if not session.query(Playlist).filter_by(name=CURRENT_PLAYING).first():
+                session.add(Playlist(name=CURRENT_PLAYING, song_ids=[]))
 
     def load(self):
-        """
-        load database file
-        """
-        if not os.path.exists(self._file_path):
-            raise FileNotFoundError("databse file not found")
+        if not os.path.isfile(self._file_path):
+            raise FileNotFoundError("Database file not found")
         self._engine = create_engine(self._db_conn_url)
+        try:
+            self._ensure_queue()
+        except Exception:
+            self._engine.dispose()
+            raise
+
+    def import_library(self, tracks, playlists):
+        """Insert a complete iTunes library or roll back the entire import."""
+        with Session(self._engine) as session, session.begin():
+            if session.query(Music).first() or session.query(Playlist).filter(
+                Playlist.name != CURRENT_PLAYING
+            ).first():
+                raise FileExistsError("Library already contains songs or playlists")
+            ids = {}
+            for track in tracks:
+                row = Music(**self.filter_props(track, Music))
+                session.add(row)
+                session.flush()
+                ids[track.id] = row.id
+            for playlist in playlists:
+                if playlist.name == CURRENT_PLAYING:
+                    raise ValueError("Reserved playlist name")
+                row = Playlist(**self.filter_props(playlist, Playlist))
+                row.song_ids = [ids[i] for i in playlist.song_ids if i in ids]
+                session.add(row)
 
     def add_music(self, info: ExchangeMetaInfo):
         id = self.get_music_by_meta(info)
@@ -149,30 +178,39 @@ class DatabaseManager:
     def is_database_empty(self):
         with Session(self._engine) as session:
             music_count = session.query(Music).count()
-            playlist_count = session.query(Playlist).count()
+            playlist_count = session.query(Playlist).filter(Playlist.name != CURRENT_PLAYING).count()
         return music_count == 0 and playlist_count == 0
 
     # region  delete
 
     def delete_music_by_id(self, id: int):
-        """
-        client must send the all info of this song
-        """
-        with Session(self._engine) as session:
-            music = session.query(Music).filter(Music.id == id).first()
+        with Session(self._engine) as session, session.begin():
+            music = session.get(Music, id)
             if music:
                 data = {c.name: getattr(music, c.name) for c in Music.__table__.columns}
-                deleted = DeletedMusic(**data)
-                session.add(deleted)
+                session.merge(DeletedMusic(**data))
                 session.delete(music)
-                session.commit()
-        # remove deleted song from playlist
-        with Session(self._engine) as session:
-            pls = session.query(Playlist).where(Playlist.song_ids.contains(id)).all()
-            for pl in pls:
-                if pl.song_ids:
-                    pl.song_ids.remove(id)
-            session.commit()
+            # JSON columns detect reassignment, not mutation of the existing list.
+            for playlist in session.query(Playlist):
+                if id in (playlist.song_ids or []):
+                    playlist.song_ids = [i for i in playlist.song_ids if i != id]
+
+    def set_file_path(self, song_id: int, previous: str, new: str):
+        with Session(self._engine) as session, session.begin():
+            changed = session.query(Music).filter_by(id=song_id, file_path=previous).update(
+                {"file_path": new, "date_modified": datetime.now()}
+            )
+            if not changed:
+                raise ValueError("Song changed during organization")
+
+    def patch_music(self, song_id: int, changes: dict):
+        with Session(self._engine) as session, session.begin():
+            row = session.get(Music, song_id)
+            if row is None:
+                raise ValueError("Song not found")
+            for key, value in changes.items():
+                setattr(row, key, value)
+            row.date_modified = datetime.now()
 
     def update_music(self, info: ExchangeMetaInfo):
         assert info.id is not None

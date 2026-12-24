@@ -6,18 +6,19 @@ from fastapi.responses import StreamingResponse
 
 from src.lib.audio.audio_processor import AudioFileProcessor, AudioStreamProcessor
 from src.lib.audio.library_manager import LibraryManager
+from src.lib.entities.metadata import ExchangeMetaInfo
 from src.lib.entities.contracts import NotificationMessage, OkResponse
 from src.lib.utils.itunes_search import ITunesSongSearchResult
 from src.lib.utils.misc import check_audio_file
 from src.lib.entities.notification import NotificationType
 from src.web.routers.library import get_library
-from src.web.routers.notification import music_update_manager
+from src.web.routers.notification import notify_music_update
 
 router = APIRouter(tags=["Upload & Process"])
 
 
 @router.post("/get_audio_meta_info")
-def get_meta_info(file: UploadFile):
+def get_meta_info(file: UploadFile) -> ExchangeMetaInfo:
     from filesizelib import FileSize
 
     check_audio_file(file)
@@ -46,10 +47,7 @@ def add_song(
     ).to_exchange_meta_info()
     library.add_audio(file.file, einfo)
 
-    message = NotificationMessage(type=NotificationType.MUSIC_UPDATE)
-    import asyncio
-
-    asyncio.run(music_update_manager.broadcast(message))
+    notify_music_update()
     return OkResponse()
 
 
@@ -62,6 +60,7 @@ def update_audio_meta(
     ).to_exchange_meta_info()
     with tempfile.NamedTemporaryFile(suffix=".m4a", delete=True) as tmp:
         tmp.write(file.file.read())
+        tmp.flush()
         finfo = einfo.to_file_meta_info()
         audio = AudioFileProcessor(tmp.name)
         audio.update_meta_info(finfo)

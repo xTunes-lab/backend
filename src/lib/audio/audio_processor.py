@@ -57,25 +57,18 @@ class AudioFileProcessor(AudioProcessorBase):
         p.rename(new_p)
         self._file_path = str(new_p)
 
+    def _tag_changes(self, info: FileMetaInfo):
+        # Mutagen keys are MP4 atoms (e.g. ©nam), not ExchangeMetaInfo field names.
+        for key, value in info.model_dump(by_alias=True, exclude_none=True).items():
+            if self._audio_object.get(key) != value:
+                yield key, value
+
     def update_meta_info(self, info: FileMetaInfo):
-        new_info = info.model_dump(exclude_none=True)
-        old_info = self.info.model_dump(exclude_none=True)
-        # todo some itunes tag can not write into the tags
-        for key, value in new_info.items():
-            try:
-                if key in old_info and value != old_info[key]:
-                    self._audio_object[key] = value
-            except Exception as e:
-                print(key+str(e))
+        for key, value in self._tag_changes(info):
+            self._audio_object[key] = value
 
     def is_meta_info_changed(self, info: FileMetaInfo) -> bool:
-        new_info = info.model_dump(exclude_none=True)
-        old_info = self.info.model_dump(exclude_none=True)
-
-        for key, value in new_info.items():
-            if key in old_info and value != old_info[key]:
-                return True
-        return False
+        return next(self._tag_changes(info), None) is not None
 
     def save(self):
         self._audio_object.save()

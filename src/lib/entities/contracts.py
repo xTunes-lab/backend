@@ -60,7 +60,7 @@ class OkResponse(BaseModel):
     message: str = "ok"
 
 
-import binascii
+from src.lib.utils.artwork_helper import ArtworkHelper
 
 
 class UpdateAlbumPicture(BaseModel):
@@ -69,19 +69,4 @@ class UpdateAlbumPicture(BaseModel):
 
     @field_validator("picture")
     def picture_validator(cls, value: str) -> str:
-        # If input is a data URL, remove its header.
-        if value.startswith("data:"):
-            try:
-                header, value = value.split(",", 1)
-            except ValueError as exc:
-                raise ValueError("invalid image data URL")
-
-            if ";base64" not in header:
-                raise ValueError("data URL must be Base64-encoded")
-
-        try:
-            raw = base64.b64decode(value, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise ValueError("image must be valid Base64")
-
-        return value
+        return ArtworkHelper.normalize_cover(value)
